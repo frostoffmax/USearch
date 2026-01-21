@@ -540,6 +540,18 @@ class index_dense_gt {
     using stats_t = typename index_t::stats_t;
     using match_t = typename index_t::match_t;
 
+    struct vectors_prefetch_t {
+        index_dense_gt const* index_;
+
+        vectors_prefetch_t(index_dense_gt const& index) noexcept : index_(&index) {}
+
+        template <typename member_citerator_like_at>
+        inline void operator()(member_citerator_like_at begin, member_citerator_like_at end) const noexcept {
+            for (; begin != end; ++begin)
+                usearch_prefetch_m(index_->vectors_lookup_[get_slot(begin)]);
+        }
+    };
+
     /**
      *  @brief  A search result, containing the found keys and distances.
      *
@@ -777,6 +789,15 @@ class index_dense_gt {
     template <typename predicate_at> search_result_t filtered_search(bf16_t const* vector, std::size_t wanted, predicate_at&& predicate, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, std::forward<predicate_at>(predicate), thread, exact, casts_.from.bf16); }
     template <typename predicate_at> search_result_t filtered_search(f32_t const* vector, std::size_t wanted, predicate_at&& predicate, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, std::forward<predicate_at>(predicate), thread, exact, casts_.from.f32); }
     template <typename predicate_at> search_result_t filtered_search(f64_t const* vector, std::size_t wanted, predicate_at&& predicate, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, std::forward<predicate_at>(predicate), thread, exact, casts_.from.f64); }
+
+    // clang-format off
+    template <typename prefetch_at> search_result_t search(b1x8_t const* vector, std::size_t wanted, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t{}, thread, exact, casts_.from.b1x8, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> search_result_t search(i8_t const* vector, std::size_t wanted, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t{}, thread, exact, casts_.from.i8, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> search_result_t search(f16_t const* vector, std::size_t wanted, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t{}, thread, exact, casts_.from.f16, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> search_result_t search(bf16_t const* vector, std::size_t wanted, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t{}, thread, exact, casts_.from.bf16, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> search_result_t search(f32_t const* vector, std::size_t wanted, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t{}, thread, exact, casts_.from.f32, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> search_result_t search(f64_t const* vector, std::size_t wanted, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t{}, thread, exact, casts_.from.f64, std::forward<prefetch_at>(prefetch)); }
+    // clang-format on
 
     std::size_t get(vector_key_t key, b1x8_t* vector, std::size_t vectors_count = 1) const { return get_(key, vector, vectors_count, casts_.to.b1x8); }
     std::size_t get(vector_key_t key, i8_t* vector, std::size_t vectors_count = 1) const { return get_(key, vector, vectors_count, casts_.to.i8); }
@@ -2049,9 +2070,9 @@ class index_dense_gt {
                    : typed_->add(key, vector_data, metric, update_config, on_success);
     }
 
-    template <typename scalar_at, typename predicate_at>
+    template <typename scalar_at, typename predicate_at, typename prefetch_at = dummy_prefetch_t>
     search_result_t search_(scalar_at const* vector, std::size_t wanted, predicate_at&& predicate, std::size_t thread,
-                            bool exact, cast_punned_t const& cast) const {
+                            bool exact, cast_punned_t const& cast, prefetch_at&& prefetch = prefetch_at{}) const {
 
         // Cast the vector, if needed for compatibility with `metric_`
         thread_lock_t lock = thread_lock_(thread);
@@ -2073,13 +2094,15 @@ class index_dense_gt {
             auto allow = [free_key_copy](member_cref_t const& member) noexcept {
                 return (vector_key_t)member.key != free_key_copy;
             };
-            auto typed_result = typed_->search(vector_data, wanted, metric_proxy_t{*this}, search_config, allow);
+            auto typed_result = typed_->search(vector_data, wanted, metric_proxy_t{*this}, search_config, allow,
+                                               std::forward<prefetch_at>(prefetch));
             return search_result_t{std::move(typed_result), std::move(lock)};
         } else {
             auto allow = [free_key_copy, &predicate](member_cref_t const& member) noexcept {
                 return (vector_key_t)member.key != free_key_copy && predicate(member.key);
             };
-            auto typed_result = typed_->search(vector_data, wanted, metric_proxy_t{*this}, search_config, allow);
+            auto typed_result = typed_->search(vector_data, wanted, metric_proxy_t{*this}, search_config, allow,
+                                               std::forward<prefetch_at>(prefetch));
             return search_result_t{std::move(typed_result), std::move(lock)};
         }
     }

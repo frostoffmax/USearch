@@ -6,6 +6,7 @@ struct Matches;
 struct IndexOptions;
 enum class MetricKind;
 enum class ScalarKind;
+enum class PrefetchKind;
 
 #include <usearch/index_dense.hpp> // `unum::usearch::index_dense_t`
 
@@ -33,11 +34,11 @@ class NativeIndex {
     void add_f32(vector_key_t key, rust::Slice<float const> vector) const;
     void add_f64(vector_key_t key, rust::Slice<double const> vector) const;
 
-    Matches search_b1x8(rust::Slice<uint8_t const> query, size_t count) const;
-    Matches search_i8(rust::Slice<int8_t const> query, size_t count) const;
-    Matches search_f16(rust::Slice<int16_t const> query, size_t count) const;
-    Matches search_f32(rust::Slice<float const> query, size_t count) const;
-    Matches search_f64(rust::Slice<double const> query, size_t count) const;
+    Matches search_b1x8(rust::Slice<uint8_t const> query, size_t count, PrefetchKind prefetch) const;
+    Matches search_i8(rust::Slice<int8_t const> query, size_t count, PrefetchKind prefetch) const;
+    Matches search_f16(rust::Slice<int16_t const> query, size_t count, PrefetchKind prefetch) const;
+    Matches search_f32(rust::Slice<float const> query, size_t count, PrefetchKind prefetch) const;
+    Matches search_f64(rust::Slice<double const> query, size_t count, PrefetchKind prefetch) const;
 
     Matches exact_search_b1x8(rust::Slice<uint8_t const> query, size_t count) const;
     Matches exact_search_i8(rust::Slice<int8_t const> query, size_t count) const;
