@@ -293,6 +293,13 @@ pub mod ffi {
         B1,
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[repr(i32)]
+    enum PrefetchKind {
+        None = 0,
+        Vector = 1,
+    }
+
     /// The resulting matches from a search operation.
     /// It contains the keys and distances of the closest vectors.
     #[derive(Debug)]
@@ -349,17 +356,17 @@ pub mod ffi {
         pub fn capacity(self: &NativeIndex) -> usize;
         pub fn serialized_length(self: &NativeIndex) -> usize;
 
-        pub fn add_b1x8(self: &NativeIndex, key: u64, vector: &[u8]) -> Result<()>;
-        pub fn add_i8(self: &NativeIndex, key: u64, vector: &[i8]) -> Result<()>;
-        pub fn add_f16(self: &NativeIndex, key: u64, vector: &[i16]) -> Result<()>;
-        pub fn add_f32(self: &NativeIndex, key: u64, vector: &[f32]) -> Result<()>;
-        pub fn add_f64(self: &NativeIndex, key: u64, vector: &[f64]) -> Result<()>;
+        pub fn add_b1x8(self: &NativeIndex, key: u64, vector: &[u8], prefetch: PrefetchKind) -> Result<()>;
+        pub fn add_i8(self: &NativeIndex, key: u64, vector: &[i8], prefetch: PrefetchKind) -> Result<()>;
+        pub fn add_f16(self: &NativeIndex, key: u64, vector: &[i16], prefetch: PrefetchKind) -> Result<()>;
+        pub fn add_f32(self: &NativeIndex, key: u64, vector: &[f32], prefetch: PrefetchKind) -> Result<()>;
+        pub fn add_f64(self: &NativeIndex, key: u64, vector: &[f64], prefetch: PrefetchKind) -> Result<()>;
 
-        pub fn search_b1x8(self: &NativeIndex, query: &[u8], count: usize) -> Result<Matches>;
-        pub fn search_i8(self: &NativeIndex, query: &[i8], count: usize) -> Result<Matches>;
-        pub fn search_f16(self: &NativeIndex, query: &[i16], count: usize) -> Result<Matches>;
-        pub fn search_f32(self: &NativeIndex, query: &[f32], count: usize) -> Result<Matches>;
-        pub fn search_f64(self: &NativeIndex, query: &[f64], count: usize) -> Result<Matches>;
+        pub fn search_b1x8(self: &NativeIndex, query: &[u8], count: usize, prefetch: PrefetchKind) -> Result<Matches>;
+        pub fn search_i8(self: &NativeIndex, query: &[i8], count: usize, prefetch: PrefetchKind) -> Result<Matches>;
+        pub fn search_f16(self: &NativeIndex, query: &[i16], count: usize, prefetch: PrefetchKind) -> Result<Matches>;
+        pub fn search_f32(self: &NativeIndex, query: &[f32], count: usize, prefetch: PrefetchKind) -> Result<Matches>;
+        pub fn search_f64(self: &NativeIndex, query: &[f64], count: usize, prefetch: PrefetchKind) -> Result<Matches>;
 
         pub fn exact_search_b1x8(self: &NativeIndex, query: &[u8], count: usize)
             -> Result<Matches>;
@@ -432,7 +439,7 @@ pub mod ffi {
 }
 
 // Re-export the FFI structs and enums at the crate root for easy access
-pub use ffi::{IndexOptions, MetricKind, ScalarKind};
+pub use ffi::{IndexOptions, MetricKind, PrefetchKind, ScalarKind};
 
 /// Represents custom metric functions for calculating distances between vectors in various formats.
 ///
@@ -500,7 +507,7 @@ pub enum MetricFunction {
 /// Basic usage:
 ///
 /// ```rust
-/// use usearch::{Index, IndexOptions, MetricKind, ScalarKind};
+/// use usearch::{Index, IndexOptions, MetricKind, PrefetchKind, ScalarKind};
 ///
 /// let mut options = IndexOptions::default();
 /// options.dimensions = 4; // Set the number of dimensions for vectors
@@ -513,12 +520,12 @@ pub enum MetricFunction {
 /// // Add vectors to the index
 /// let vector1: Vec<f32> = vec![0.0, 1.0, 0.0, 1.0];
 /// let vector2: Vec<f32> = vec![1.0, 0.0, 1.0, 0.0];
-/// index.add(1, &vector1).expect("Failed to add vector1.");
-/// index.add(2, &vector2).expect("Failed to add vector2.");
+/// index.add(1, &vector1, PrefetchKind::None).expect("Failed to add vector1.");
+/// index.add(2, &vector2, PrefetchKind::None).expect("Failed to add vector2.");
 ///
 /// // Search for the nearest neighbors to a query vector
 /// let query: Vec<f32> = vec![0.5, 0.5, 0.5, 0.5];
-/// let results = index.search(&query, 5).expect("Search failed.");
+/// let results = index.search(&query, 5, PrefetchKind::None).expect("Search failed.");
 /// for (key, distance) in results.keys.iter().zip(results.distances.iter()) {
 ///     println!("Key: {}, Distance: {}", key, distance);
 /// }
@@ -595,11 +602,12 @@ pub trait VectorType {
     /// - `index`: A reference to the `Index` where the vector is to be added.
     /// - `key`: The key under which the vector should be stored.
     /// - `vector`: A slice representing the vector to be added.
+    /// - `prefetch`: The prefetch strategy to use.
     ///
     /// # Returns
     /// - `Ok(())` if the vector was successfully added to the index.
     /// - `Err(cxx::Exception)` if an error occurred during the operation.
-    fn add(index: &Index, key: Key, vector: &[Self]) -> Result<(), cxx::Exception>
+    fn add(index: &Index, key: Key, vector: &[Self], prefetch: ffi::PrefetchKind) -> Result<(), cxx::Exception>
     where
         Self: Sized;
 
@@ -625,11 +633,17 @@ pub trait VectorType {
     /// - `index`: A reference to the `Index` where the search is to be performed.
     /// - `query`: A slice representing the query vector.
     /// - `count`: The maximum number of matches to return.
+    /// - `prefetch`: The prefetch strategy to use.
     ///
     /// # Returns
     /// - `Ok(ffi::Matches)` containing the matches found.
     /// - `Err(cxx::Exception)` if an error occurred during the search operation.
-    fn search(index: &Index, query: &[Self], count: usize) -> Result<ffi::Matches, cxx::Exception>
+    fn search(
+        index: &Index,
+        query: &[Self],
+        count: usize,
+        prefetch: ffi::PrefetchKind,
+    ) -> Result<ffi::Matches, cxx::Exception>
     where
         Self: Sized;
 
@@ -695,8 +709,13 @@ pub trait VectorType {
 }
 
 impl VectorType for f32 {
-    fn search(index: &Index, query: &[Self], count: usize) -> Result<ffi::Matches, cxx::Exception> {
-        index.inner.search_f32(query, count)
+    fn search(
+        index: &Index,
+        query: &[Self],
+        count: usize,
+        prefetch: ffi::PrefetchKind,
+    ) -> Result<ffi::Matches, cxx::Exception> {
+        index.inner.search_f32(query, count, prefetch)
     }
 
     fn exact_search(
@@ -711,8 +730,8 @@ impl VectorType for f32 {
         index.inner.get_f32(key, vector)
     }
 
-    fn add(index: &Index, key: Key, vector: &[Self]) -> Result<(), cxx::Exception> {
-        index.inner.add_f32(key, vector)
+    fn add(index: &Index, key: Key, vector: &[Self], prefetch: ffi::PrefetchKind) -> Result<(), cxx::Exception> {
+        index.inner.add_f32(key, vector, prefetch)
     }
 
     fn filtered_search<F>(
@@ -770,8 +789,13 @@ impl VectorType for f32 {
 }
 
 impl VectorType for i8 {
-    fn search(index: &Index, query: &[Self], count: usize) -> Result<ffi::Matches, cxx::Exception> {
-        index.inner.search_i8(query, count)
+    fn search(
+        index: &Index,
+        query: &[Self],
+        count: usize,
+        prefetch: ffi::PrefetchKind,
+    ) -> Result<ffi::Matches, cxx::Exception> {
+        index.inner.search_i8(query, count, prefetch)
     }
 
     fn exact_search(
@@ -786,8 +810,8 @@ impl VectorType for i8 {
         index.inner.get_i8(key, vector)
     }
 
-    fn add(index: &Index, key: Key, vector: &[Self]) -> Result<(), cxx::Exception> {
-        index.inner.add_i8(key, vector)
+    fn add(index: &Index, key: Key, vector: &[Self], prefetch: ffi::PrefetchKind) -> Result<(), cxx::Exception> {
+        index.inner.add_i8(key, vector, prefetch)
     }
 
     fn filtered_search<F>(
@@ -844,8 +868,13 @@ impl VectorType for i8 {
 }
 
 impl VectorType for f64 {
-    fn search(index: &Index, query: &[Self], count: usize) -> Result<ffi::Matches, cxx::Exception> {
-        index.inner.search_f64(query, count)
+    fn search(
+        index: &Index,
+        query: &[Self],
+        count: usize,
+        prefetch: ffi::PrefetchKind,
+    ) -> Result<ffi::Matches, cxx::Exception> {
+        index.inner.search_f64(query, count, prefetch)
     }
 
     fn exact_search(
@@ -860,8 +889,8 @@ impl VectorType for f64 {
         index.inner.get_f64(key, vector)
     }
 
-    fn add(index: &Index, key: Key, vector: &[Self]) -> Result<(), cxx::Exception> {
-        index.inner.add_f64(key, vector)
+    fn add(index: &Index, key: Key, vector: &[Self], prefetch: ffi::PrefetchKind) -> Result<(), cxx::Exception> {
+        index.inner.add_f64(key, vector, prefetch)
     }
 
     fn filtered_search<F>(
@@ -918,8 +947,13 @@ impl VectorType for f64 {
 }
 
 impl VectorType for f16 {
-    fn search(index: &Index, query: &[Self], count: usize) -> Result<ffi::Matches, cxx::Exception> {
-        index.inner.search_f16(f16::to_i16s(query), count)
+    fn search(
+        index: &Index,
+        query: &[Self],
+        count: usize,
+        prefetch: ffi::PrefetchKind,
+    ) -> Result<ffi::Matches, cxx::Exception> {
+        index.inner.search_f16(f16::to_i16s(query), count, prefetch)
     }
 
     fn exact_search(
@@ -934,8 +968,8 @@ impl VectorType for f16 {
         index.inner.get_f16(key, f16::to_mut_i16s(vector))
     }
 
-    fn add(index: &Index, key: Key, vector: &[Self]) -> Result<(), cxx::Exception> {
-        index.inner.add_f16(key, f16::to_i16s(vector))
+    fn add(index: &Index, key: Key, vector: &[Self], prefetch: ffi::PrefetchKind) -> Result<(), cxx::Exception> {
+        index.inner.add_f16(key, f16::to_i16s(vector), prefetch)
     }
 
     fn filtered_search<F>(
@@ -996,8 +1030,13 @@ impl VectorType for f16 {
 }
 
 impl VectorType for b1x8 {
-    fn search(index: &Index, query: &[Self], count: usize) -> Result<ffi::Matches, cxx::Exception> {
-        index.inner.search_b1x8(b1x8::to_u8s(query), count)
+    fn search(
+        index: &Index,
+        query: &[Self],
+        count: usize,
+        prefetch: ffi::PrefetchKind,
+    ) -> Result<ffi::Matches, cxx::Exception> {
+        index.inner.search_b1x8(b1x8::to_u8s(query), count, prefetch)
     }
 
     fn exact_search(
@@ -1012,8 +1051,8 @@ impl VectorType for b1x8 {
         index.inner.get_b1x8(key, b1x8::to_mut_u8s(vector))
     }
 
-    fn add(index: &Index, key: Key, vector: &[Self]) -> Result<(), cxx::Exception> {
-        index.inner.add_b1x8(key, b1x8::to_u8s(vector))
+    fn add(index: &Index, key: Key, vector: &[Self], prefetch: ffi::PrefetchKind) -> Result<(), cxx::Exception> {
+        index.inner.add_b1x8(key, b1x8::to_u8s(vector), prefetch)
     }
 
     fn filtered_search<F>(
@@ -1140,8 +1179,9 @@ impl Index {
         self: &Index,
         query: &[T],
         count: usize,
+        prefetch: ffi::PrefetchKind,
     ) -> Result<ffi::Matches, cxx::Exception> {
-        T::search(self, query, count)
+        T::search(self, query, count, prefetch)
     }
 
     /// Performs exact (brute force) Nearest Neighbors Search for closest vectors to the provided query.
@@ -1194,8 +1234,9 @@ impl Index {
     ///
     /// * `key` - The key associated with the vector.
     /// * `vector` - A slice containing the vector data.
-    pub fn add<T: VectorType>(self: &Index, key: Key, vector: &[T]) -> Result<(), cxx::Exception> {
-        T::add(self, key, vector)
+    /// * `prefetch` - The prefetch strategy to use.
+    pub fn add<T: VectorType>(self: &Index, key: Key, vector: &[T], prefetch: ffi::PrefetchKind) -> Result<(), cxx::Exception> {
+        T::add(self, key, vector, prefetch)
     }
 
     /// Extracts one or more vectors matching the specified key.
@@ -1418,7 +1459,7 @@ impl Index {
     /// std::mem::drop(temporary);
     ///
     /// let query = vec![0.0; 256];
-    /// let results = index.search(&query, 5).unwrap();
+    /// let results = index.search(&query, 5, PrefetchKind::None).unwrap();
     /// ```
     ///
     /// The above example would result in use-after-free and undefined behavior.
@@ -1435,6 +1476,7 @@ pub fn new_index(options: &ffi::IndexOptions) -> Result<Index, cxx::Exception> {
 mod tests {
     use crate::ffi::IndexOptions;
     use crate::ffi::MetricKind;
+    use crate::ffi::PrefetchKind;
     use crate::ffi::ScalarKind;
 
     use crate::b1x8;
@@ -1531,10 +1573,10 @@ mod tests {
         let second: [f32; 5] = [0.3, 0.2, 0.4, 0.0, 0.1];
         let too_long: [f32; 6] = [0.3, 0.2, 0.4, 0.0, 0.1, 0.1];
         let too_short: [f32; 4] = [0.3, 0.2, 0.4, 0.0];
-        assert!(index.add(1, &first).is_ok());
-        assert!(index.add(2, &second).is_ok());
-        assert!(index.add(3, &too_long).is_err());
-        assert!(index.add(4, &too_short).is_err());
+        assert!(index.add(1, &first, PrefetchKind::None).is_ok());
+        assert!(index.add(2, &second, PrefetchKind::None).is_ok());
+        assert!(index.add(3, &too_long, PrefetchKind::None).is_err());
+        assert!(index.add(4, &too_short, PrefetchKind::None).is_err());
         assert_eq!(index.size(), 2);
 
         // Test using Vec<T>
@@ -1567,14 +1609,14 @@ mod tests {
         let second: [f32; 5] = [0.3, 0.2, 0.4, 0.0, 0.1];
         let too_long: [f32; 6] = [0.3, 0.2, 0.4, 0.0, 0.1, 0.1];
         let too_short: [f32; 4] = [0.3, 0.2, 0.4, 0.0];
-        assert!(index.add(1, &first).is_ok());
-        assert!(index.add(2, &second).is_ok());
+        assert!(index.add(1, &first, PrefetchKind::None).is_ok());
+        assert!(index.add(2, &second, PrefetchKind::None).is_ok());
         assert_eq!(index.size(), 2);
-        //assert!(index.add(3, &too_long).is_err());
-        //assert!(index.add(4, &too_short).is_err());
+        //assert!(index.add(3, &too_long, PrefetchKind::None).is_err());
+        //assert!(index.add(4, &too_short, PrefetchKind::None).is_err());
 
-        assert!(index.search(&too_long, 1).is_err());
-        assert!(index.search(&too_short, 1).is_err());
+        assert!(index.search(&too_long, 1, PrefetchKind::None).is_err());
+        assert!(index.search(&too_short, 1, PrefetchKind::None).is_err());
     }
 
     #[test]
@@ -1601,22 +1643,22 @@ mod tests {
         let id3 = 483367403120624232;
         let id4 = 483367403120624233;
 
-        assert!(index.add(id1, &first).is_ok());
+        assert!(index.add(id1, &first, PrefetchKind::None).is_ok());
         let mut found_slice = [0.0f32; 4];
         assert_eq!(index.get(id1, &mut found_slice).unwrap(), 1);
         assert!(index.remove(id1).is_ok());
 
-        assert!(index.add(id2, &second).is_ok());
+        assert!(index.add(id2, &second, PrefetchKind::None).is_ok());
         let mut found_slice = [0.0f32; 4];
         assert_eq!(index.get(id2, &mut found_slice).unwrap(), 1);
         assert!(index.remove(id2).is_ok());
 
-        assert!(index.add(id3, &second).is_ok());
+        assert!(index.add(id3, &second, PrefetchKind::None).is_ok());
         let mut found_slice = [0.0f32; 4];
         assert_eq!(index.get(id3, &mut found_slice).unwrap(), 1);
         assert!(index.remove(id3).is_ok());
 
-        assert!(index.add(id4, &second).is_ok());
+        assert!(index.add(id4, &second, PrefetchKind::None).is_ok());
         let mut found_slice = [0.0f32; 4];
         assert_eq!(index.get(id4, &mut found_slice).unwrap(), 1);
         assert!(index.remove(id4).is_ok());
@@ -1655,10 +1697,10 @@ mod tests {
         );
         index.change_expansion_add(10);
         assert_eq!(index.expansion_add(), 10);
-        assert!(index.add(42, &first).is_ok());
+        assert!(index.add(42, &first, PrefetchKind::None).is_ok());
         index.change_expansion_add(12);
         assert_eq!(index.expansion_add(), 12);
-        assert!(index.add(43, &second).is_ok());
+        assert!(index.add(43, &second, PrefetchKind::None).is_ok());
         assert_eq!(index.size(), 2);
         println!(
             "after add, memory_usage: {} \
@@ -1671,13 +1713,13 @@ mod tests {
         index.change_expansion_search(10);
         assert_eq!(index.expansion_search(), 10);
         // Read back the tags
-        let results = index.search(&first, 10).unwrap();
+        let results = index.search(&first, 10, PrefetchKind::None).unwrap();
         println!("{:?}", results);
         assert_eq!(results.keys.len(), 2);
 
         index.change_expansion_search(12);
         assert_eq!(index.expansion_search(), 12);
-        let results = index.search(&first, 10).unwrap();
+        let results = index.search(&first, 10, PrefetchKind::None).unwrap();
         println!("{:?}", results);
         assert_eq!(results.keys.len(), 2);
         println!("--------------------------------------------------");
@@ -1736,8 +1778,8 @@ mod tests {
         // Adding sample vectors to the index
         let first: [f32; 5] = [0.2, 0.1, 0.2, 0.1, 0.3];
         let second: [f32; 5] = [0.3, 0.2, 0.4, 0.0, 0.1];
-        index.add(1, &first).unwrap();
-        index.add(2, &second).unwrap();
+        index.add(1, &first, PrefetchKind::None).unwrap();
+        index.add(2, &second, PrefetchKind::None).unwrap();
 
         // Stateless filter: checks if the key is odd
         let is_odd = |key: Key| key % 2 == 1;
@@ -1762,8 +1804,8 @@ mod tests {
 
         // Adding sample vectors to the index
         let first: [f32; 5] = [0.2, 0.1, 0.2, 0.1, 0.3];
-        index.add(1, &first).unwrap();
-        index.add(2, &first).unwrap();
+        index.add(1, &first, PrefetchKind::None).unwrap();
+        index.add(2, &first, PrefetchKind::None).unwrap();
 
         let allowed_keys = vec![1, 2, 3].into_iter().collect::<HashSet<Key>>();
         // Clone `allowed_keys` for use in the closure
@@ -1792,18 +1834,18 @@ mod tests {
         let index = new_index(&options).unwrap();
         index.reserve(10).unwrap();
         index
-            .add(0, &[0.4, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0])
+            .add(0, &[0.4, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0], PrefetchKind::None)
             .unwrap();
         index
-            .add(1, &[0.5, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0])
+            .add(1, &[0.5, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0], PrefetchKind::None)
             .unwrap();
         index
-            .add(2, &[0.6, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0])
+            .add(2, &[0.6, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0], PrefetchKind::None)
             .unwrap();
 
         // Make sure non of the distances are zeros
         let matches = index
-            .search(&[0.05, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0], 2)
+            .search(&[0.05, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0], 2, PrefetchKind::None)
             .unwrap();
         for distance in matches.distances.iter() {
             assert_ne!(*distance, 0.0);
@@ -1831,12 +1873,12 @@ mod tests {
                 (i as f32 * 0.05).cos(),
                 0.0,
             ];
-            index.add(i, &vec).unwrap();
+            index.add(i, &vec, PrefetchKind::None).unwrap();
         }
         // Query vector
         let query = vec![4.5, 0.0, 1.0, 0.0];
         // Compare approximate and exact search results
-        let approx_matches = index.search(&query, 10).unwrap();
+        let approx_matches = index.search(&query, 10, PrefetchKind::None).unwrap();
         let exact_matches = index.exact_search(&query, 10).unwrap();
         // Collect the keys from both result sets
         let approx_keys: HashSet<Key> = approx_matches.keys.iter().cloned().collect();
@@ -1876,7 +1918,7 @@ mod tests {
 
         // Adding a simple vector to test the distance function changes
         let vector: [f32; 2] = [1.0, 0.0];
-        index.add(1, &vector).unwrap();
+        index.add(1, &vector, PrefetchKind::None).unwrap();
 
         // Stateful distance function with adjustments for pointer to slice conversion
         let first_factor: f32 = 2.0;
@@ -1890,7 +1932,7 @@ mod tests {
         index.change_metric(stateful_distance);
 
         let another_vector: [f32; 2] = [0.0, 1.0];
-        index.add(2, &another_vector).unwrap();
+        index.add(2, &another_vector, PrefetchKind::None).unwrap();
     }
 
     #[test]
@@ -1910,10 +1952,10 @@ mod tests {
 
         // Adding binary vectors to the index
         index.reserve(10).unwrap();
-        index.add(42, &vector42).unwrap();
-        index.add(43, &vector43).unwrap();
+        index.add(42, &vector42, PrefetchKind::None).unwrap();
+        index.add(43, &vector43, PrefetchKind::None).unwrap();
 
-        let results = index.search(&query, 5).unwrap();
+        let results = index.search(&query, 5, PrefetchKind::None).unwrap();
 
         // Validate the search results based on Hamming distance
         assert_eq!(results.keys.len(), 2);
@@ -1970,7 +2012,7 @@ mod tests {
             let index_clone = Arc::clone(&index);
             let i = prong.task_index;
             let vector = reference_vectors[i];
-            index_clone.add(i as u64, &vector).unwrap();
+            index_clone.add(i as u64, &vector, PrefetchKind::None).unwrap();
         });
 
         assert_eq!(index.size(), VECTOR_COUNT);
@@ -2034,5 +2076,71 @@ mod tests {
             search_results.iter().all(|&x| x),
             "All searches should find exact matches"
         );
+    }
+
+    #[test]
+    fn test_search_with_prefetch() {
+        let options = IndexOptions {
+            dimensions: 128,
+            metric: MetricKind::Cos,
+            quantization: ScalarKind::F32,
+            connectivity: 16,
+            ..Default::default()
+        };
+        let index = Index::new(&options).unwrap();
+        index.reserve(1000).unwrap();
+
+        for i in 0u64..500 {
+            let vec: Vec<f32> = (0..128)
+                .map(|j| ((i as usize * j) % 100) as f32 / 100.0)
+                .collect();
+            index.add(i, &vec, PrefetchKind::None).unwrap();
+        }
+
+        let query: Vec<f32> = (0..128).map(|j| (j % 100) as f32 / 100.0).collect();
+
+        let results_no_prefetch = index.search(&query, 10, PrefetchKind::None).unwrap();
+        let results_with_prefetch = index.search(&query, 10, PrefetchKind::Vector).unwrap();
+
+        assert_eq!(
+            results_no_prefetch.keys, results_with_prefetch.keys,
+            "Prefetch should not change results"
+        );
+    }
+
+    #[test]
+    fn test_add_with_prefetch() {
+        let options = IndexOptions {
+            dimensions: 128,
+            metric: MetricKind::Cos,
+            quantization: ScalarKind::F32,
+            connectivity: 16,
+            ..Default::default()
+        };
+        let index = Index::new(&options).unwrap();
+        index.reserve(1000).unwrap();
+
+        // Add vectors with no prefetch
+        for i in 0u64..250 {
+            let vec: Vec<f32> = (0..128)
+                .map(|j| ((i as usize * j) % 100) as f32 / 100.0)
+                .collect();
+            index.add(i, &vec, PrefetchKind::None).unwrap();
+        }
+
+        // Add vectors with prefetch
+        for i in 250u64..500 {
+            let vec: Vec<f32> = (0..128)
+                .map(|j| ((i as usize * j) % 100) as f32 / 100.0)
+                .collect();
+            index.add(i, &vec, PrefetchKind::Vector).unwrap();
+        }
+
+        assert_eq!(index.size(), 500);
+
+        // Verify all vectors were added correctly by searching
+        let query: Vec<f32> = (0..128).map(|j| (j % 100) as f32 / 100.0).collect();
+        let results = index.search(&query, 10, PrefetchKind::None).unwrap();
+        assert_eq!(results.keys.len(), 10, "Should find 10 results");
     }
 }
