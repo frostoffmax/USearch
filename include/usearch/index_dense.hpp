@@ -776,6 +776,13 @@ class index_dense_gt {
     add_result_t add(vector_key_t key, f32_t const* vector, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.f32); }
     add_result_t add(vector_key_t key, f64_t const* vector, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.f64); }
 
+    template <typename prefetch_at> add_result_t add(vector_key_t key, b1x8_t const* vector, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.b1x8, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> add_result_t add(vector_key_t key, i8_t const* vector, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.i8, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> add_result_t add(vector_key_t key, f16_t const* vector, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.f16, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> add_result_t add(vector_key_t key, bf16_t const* vector, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.bf16, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> add_result_t add(vector_key_t key, f32_t const* vector, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.f32, std::forward<prefetch_at>(prefetch)); }
+    template <typename prefetch_at> add_result_t add(vector_key_t key, f64_t const* vector, prefetch_at&& prefetch, std::size_t thread = any_thread(), bool copy_vector = true) { return add_(key, vector, thread, copy_vector, casts_.from.f64, std::forward<prefetch_at>(prefetch)); }
+
     search_result_t search(b1x8_t const* vector, std::size_t wanted, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t {}, thread, exact, casts_.from.b1x8); }
     search_result_t search(i8_t const* vector, std::size_t wanted, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t {}, thread, exact, casts_.from.i8); }
     search_result_t search(f16_t const* vector, std::size_t wanted, std::size_t thread = any_thread(), bool exact = false) const { return search_(vector, wanted, dummy_predicate_t {}, thread, exact, casts_.from.f16); }
@@ -2020,10 +2027,11 @@ class index_dense_gt {
         available_threads_mutex_.unlock();
     }
 
-    template <typename scalar_at>
+    template <typename scalar_at, typename prefetch_at = dummy_prefetch_t>
     add_result_t add_(                             //
         vector_key_t key, scalar_at const* vector, //
-        std::size_t thread, bool copy_vector, cast_punned_t const& cast) {
+        std::size_t thread, bool copy_vector, cast_punned_t const& cast,
+        prefetch_at&& prefetch = prefetch_at{}) {
 
         if (!multi() && config().enable_key_lookups && contains(key))
             return add_result_t{}.failed("Duplicate keys not allowed in high-level wrappers");
@@ -2066,8 +2074,10 @@ class index_dense_gt {
 
         metric_proxy_t metric{*this};
         return reuse_node //
-                   ? typed_->update(typed_->iterator_at(free_slot), key, vector_data, metric, update_config, on_success)
-                   : typed_->add(key, vector_data, metric, update_config, on_success);
+                   ? typed_->update(typed_->iterator_at(free_slot), key, vector_data, metric, update_config, on_success,
+                                    std::forward<prefetch_at>(prefetch))
+                   : typed_->add(key, vector_data, metric, update_config, on_success,
+                                 std::forward<prefetch_at>(prefetch));
     }
 
     template <typename scalar_at, typename predicate_at, typename prefetch_at = dummy_prefetch_t>

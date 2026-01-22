@@ -84,10 +84,17 @@ Matches filtered_search_(index_dense_t& index, scalar_at const* vec, size_t vec_
     return matches;
 }
 
-template <typename scalar_at> void add_(index_dense_t& index, vector_key_t key, scalar_at const* vec, size_t vec_dims) {
+template <typename scalar_at>
+void add_(index_dense_t& index, vector_key_t key, scalar_at const* vec, size_t vec_dims, PrefetchKind prefetch) {
     if (vec_dims != index.scalar_words())
         throw std::invalid_argument("Vector length must match index dimensionality");
-    index.add(key, vec).error.raise();
+    switch (prefetch) {
+    case PrefetchKind::Vector:
+        index.add(key, vec, index_dense_t::vectors_prefetch_t{index}).error.raise();
+        break;
+    case PrefetchKind::None:
+    default: index.add(key, vec).error.raise(); break;
+    }
 }
 
 NativeIndex::NativeIndex(std::unique_ptr<index_t> index) : index_(std::move(index)) {}
@@ -101,11 +108,11 @@ auto make_predicate(uptr_t metric, uptr_t metric_state) {
 }
 
 // clang-format off
-void NativeIndex::add_b1x8(vector_key_t key, rust::Slice<uint8_t const> vec) const { add_(*index_, key, (b1x8_t const*)vec.data(), vec.size()); }
-void NativeIndex::add_i8(vector_key_t key, rust::Slice<int8_t const> vec) const { add_(*index_, key, vec.data(), vec.size()); }
-void NativeIndex::add_f16(vector_key_t key, rust::Slice<int16_t const> vec) const { add_(*index_, key, (f16_t const*)vec.data(), vec.size()); }
-void NativeIndex::add_f32(vector_key_t key, rust::Slice<float const> vec) const { add_(*index_, key, vec.data(), vec.size()); }
-void NativeIndex::add_f64(vector_key_t key, rust::Slice<double const> vec) const { add_(*index_, key, vec.data(), vec.size()); }
+void NativeIndex::add_b1x8(vector_key_t key, rust::Slice<uint8_t const> vec, PrefetchKind prefetch) const { add_(*index_, key, (b1x8_t const*)vec.data(), vec.size(), prefetch); }
+void NativeIndex::add_i8(vector_key_t key, rust::Slice<int8_t const> vec, PrefetchKind prefetch) const { add_(*index_, key, vec.data(), vec.size(), prefetch); }
+void NativeIndex::add_f16(vector_key_t key, rust::Slice<int16_t const> vec, PrefetchKind prefetch) const { add_(*index_, key, (f16_t const*)vec.data(), vec.size(), prefetch); }
+void NativeIndex::add_f32(vector_key_t key, rust::Slice<float const> vec, PrefetchKind prefetch) const { add_(*index_, key, vec.data(), vec.size(), prefetch); }
+void NativeIndex::add_f64(vector_key_t key, rust::Slice<double const> vec, PrefetchKind prefetch) const { add_(*index_, key, vec.data(), vec.size(), prefetch); }
 
 Matches NativeIndex::search_b1x8(rust::Slice<uint8_t const> vec, size_t count, PrefetchKind prefetch) const { return search_(*index_, (b1x8_t const*)vec.data(), vec.size(), count, prefetch, false); }
 Matches NativeIndex::search_i8(rust::Slice<int8_t const> vec, size_t count, PrefetchKind prefetch) const { return search_(*index_, vec.data(), vec.size(), count, prefetch, false); }

@@ -28,11 +28,11 @@ class NativeIndex {
     void reserve(size_t) const;
     void reserve_capacity_and_threads(size_t, size_t) const;
 
-    void add_b1x8(vector_key_t key, rust::Slice<uint8_t const> vector) const;
-    void add_i8(vector_key_t key, rust::Slice<int8_t const> vector) const;
-    void add_f16(vector_key_t key, rust::Slice<int16_t const> vector) const;
-    void add_f32(vector_key_t key, rust::Slice<float const> vector) const;
-    void add_f64(vector_key_t key, rust::Slice<double const> vector) const;
+    void add_b1x8(vector_key_t key, rust::Slice<uint8_t const> vector, PrefetchKind prefetch) const;
+    void add_i8(vector_key_t key, rust::Slice<int8_t const> vector, PrefetchKind prefetch) const;
+    void add_f16(vector_key_t key, rust::Slice<int16_t const> vector, PrefetchKind prefetch) const;
+    void add_f32(vector_key_t key, rust::Slice<float const> vector, PrefetchKind prefetch) const;
+    void add_f64(vector_key_t key, rust::Slice<double const> vector, PrefetchKind prefetch) const;
 
     Matches search_b1x8(rust::Slice<uint8_t const> query, size_t count, PrefetchKind prefetch) const;
     Matches search_i8(rust::Slice<int8_t const> query, size_t count, PrefetchKind prefetch) const;
